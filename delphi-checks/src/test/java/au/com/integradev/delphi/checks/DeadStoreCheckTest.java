@@ -778,6 +778,44 @@ class DeadStoreCheckTest {
   }
 
   @Test
+  void testArgumentOfUnresolvedOverloadShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Consume(A: Integer; B: Integer); forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  Consume(A);")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testArgumentOfUnresolvedOverloadInNestedRoutineShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Consume(A: Integer; B: Integer); forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  procedure Sub;")
+                .appendImpl("  begin")
+                .appendImpl("    Consume(A);")
+                .appendImpl("  end;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  Sub;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
   void testAssignmentAfterUseShouldAddIssue() {
     CheckVerifier.newVerifier()
         .withCheck(new DeadStoreCheck())
