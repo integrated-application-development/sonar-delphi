@@ -187,16 +187,22 @@ public class LiveVariables {
   private static Function<LiveVariable, Collection<LiveVariable>> getLiveVariableFunction(
       Map<RoutineNameDeclaration, RoutineImplementationNodeImpl> subRoutines,
       Set<LiveVariable> externalVariables) {
+    Map<RoutineNameDeclaration, Set<LiveVariable>> subRoutineInputs = new HashMap<>();
     return liveVariable -> {
       NameDeclaration declaration = liveVariable.getNameDeclaration();
       if (declaration instanceof RoutineNameDeclaration) {
         RoutineNameDeclaration routineNameDeclaration = (RoutineNameDeclaration) declaration;
         if (subRoutines.containsKey(routineNameDeclaration)) {
-          return Optional.ofNullable(subRoutines.get(routineNameDeclaration).getControlFlowGraph())
-              .stream()
-              .flatMap(
-                  cfg -> LiveVariables.analyze(cfg).getBlockInputs(cfg.getEntryBlock()).stream())
-              .collect(Collectors.toSet());
+          return subRoutineInputs.computeIfAbsent(
+              routineNameDeclaration,
+              routine ->
+                  Optional.ofNullable(subRoutines.get(routine).getControlFlowGraph()).stream()
+                      .flatMap(
+                          cfg ->
+                              LiveVariables.analyze(cfg)
+                                  .getBlockInputs(cfg.getEntryBlock())
+                                  .stream())
+                      .collect(Collectors.toSet()));
         } else {
           return externalVariables;
         }

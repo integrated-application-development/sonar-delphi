@@ -20,10 +20,14 @@ package au.com.integradev.delphi.cfg.lva;
 
 import au.com.integradev.delphi.cfg.api.Block;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import org.sonar.plugins.communitydelphi.api.symbol.declaration.NameDeclaration;
 
 class LocalDataFlowProperties {
 
@@ -54,14 +58,24 @@ class LocalDataFlowProperties {
 
   LocalDataFlowProperties(
       Block block, Function<LiveVariable, Collection<LiveVariable>> getLiveVariables) {
+    Set<NameDeclaration> assignedDeclarations = new HashSet<>();
+    Set<Collection<LiveVariable>> referencedVariableGroups =
+        Collections.newSetFromMap(new IdentityHashMap<>());
+
     new BlockDataFlowVisitor()
-        .setOnAssign(assigned::add)
+        .setOnAssign(
+            liveVariable -> {
+              assigned.add(liveVariable);
+              assignedDeclarations.add(liveVariable.getNameDeclaration());
+            })
         .setOnReference(
             liveVariable -> {
-              for (LiveVariable variable : getLiveVariables.apply(liveVariable)) {
-                if (assigned.stream()
-                    .map(LiveVariable::getNameDeclaration)
-                    .noneMatch(variable.getNameDeclaration()::equals)) {
+              Collection<LiveVariable> variables = getLiveVariables.apply(liveVariable);
+              if (!referencedVariableGroups.add(variables)) {
+                return;
+              }
+              for (LiveVariable variable : variables) {
+                if (!assignedDeclarations.contains(variable.getNameDeclaration())) {
                   usedBeforeAssigned.add(variable);
                 }
               }
