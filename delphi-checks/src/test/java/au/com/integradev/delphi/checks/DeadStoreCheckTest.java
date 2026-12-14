@@ -896,6 +896,39 @@ class DeadStoreCheckTest {
   }
 
   @Test
+  void testPropertyRestoredAfterPropertySetterShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("type")
+                .appendImpl("  TTest = class")
+                .appendImpl("  private")
+                .appendImpl("    FValue: Integer;")
+                .appendImpl("    FChecked: Boolean;")
+                .appendImpl("    procedure SetChecked(AValue: Boolean);")
+                .appendImpl("  public")
+                .appendImpl("    procedure Test;")
+                .appendImpl("    property Value: Integer read FValue write FValue;")
+                .appendImpl("    property Checked: Boolean read FChecked write SetChecked;")
+                .appendImpl("  end;")
+                .appendImpl("procedure TTest.SetChecked(AValue: Boolean);")
+                .appendImpl("begin")
+                .appendImpl("  FChecked := AValue and (FValue = 5);")
+                .appendImpl("end;")
+                .appendImpl("procedure TTest.Test;")
+                .appendImpl("var")
+                .appendImpl("  Saved: Integer;")
+                .appendImpl("begin")
+                .appendImpl("  Saved := Value;")
+                .appendImpl("  Value := 5;")
+                .appendImpl("  Self.Checked := True;")
+                .appendImpl("  Value := Saved;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
   void testInitializationShouldAddIssues() {
     CheckVerifier.newVerifier()
         .withCheck(new DeadStoreCheck())
