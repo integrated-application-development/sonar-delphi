@@ -797,6 +797,26 @@ class DeadStoreCheckTest {
         .verifyNoIssues();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"Variant", "OleVariant"})
+  void testVariantAssignmentShouldNotAddIssue(String type) {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("function MakeValue: " + type + "; forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  Value: " + type + ";")
+                .appendImpl("begin")
+                .appendImpl("  Value := MakeValue;")
+                .appendImpl("  WriteLn('Held');")
+                .appendImpl("  Value := MakeValue;")
+                .appendImpl("  WriteLn(Value);")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
   @Test
   void testArgumentOfUnresolvedOverloadShouldNotAddIssue() {
     CheckVerifier.newVerifier()
