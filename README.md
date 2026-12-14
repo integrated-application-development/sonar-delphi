@@ -86,6 +86,10 @@ In addition to template rules, SonarDelphi can be extended with custom rules plu
 4. View analysis results:
     * Visit the link provided at the end of the scan to view analysis results on SonarQube.
 
+> [!NOTE]
+> SonarSource has introduced a commercial plugin for Delphi on SonarQube Server. <br>
+> SonarDelphi can be safely installed and used alongside the commercial plugin.
+
 ## Read the Manual
 
 The [SonarDelphi Manual](docs/MANUAL.md) provides a comprehensive guide to SonarDelphi and the Sonar ecosystem,
