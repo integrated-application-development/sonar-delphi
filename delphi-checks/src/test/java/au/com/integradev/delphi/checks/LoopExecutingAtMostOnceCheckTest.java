@@ -23,6 +23,7 @@ import static java.lang.String.format;
 import au.com.integradev.delphi.builders.DelphiTestProgramBuilder;
 import au.com.integradev.delphi.builders.DelphiTestUnitBuilder;
 import au.com.integradev.delphi.checks.verifier.CheckVerifier;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -237,6 +238,26 @@ class LoopExecutingAtMostOnceCheckTest {
 
   @ParameterizedTest
   @EnumSource(value = LoopType.class)
+  void testUnconditionalGotoAfterInOuterLoopShouldAddIssue(LoopType loopType) {
+    CheckVerifier.newVerifier()
+        .withCheck(new LoopExecutingAtMostOnceCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test(C: Boolean);")
+                .appendImpl("  label after;")
+                .appendImpl("begin")
+                .appendImpl("  while C do begin")
+                .appendImpl(format("    %s // Noncompliant (1)", loopType.loopHeader))
+                .appendImpl("      goto after; // Secondary")
+                .appendImpl(format("    %s", loopType.loopFooter))
+                .appendImpl("    after:")
+                .appendImpl("  end;")
+                .appendImpl("end;"))
+        .verifyIssues();
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = LoopType.class)
   void testConditionalGotoShouldNotAddIssue(LoopType loopType) {
     CheckVerifier.newVerifier()
         .withCheck(new LoopExecutingAtMostOnceCheck())
@@ -313,6 +334,26 @@ class LoopExecutingAtMostOnceCheckTest {
         .verifyIssues();
   }
 
+  @RepeatedTest(10)
+  void testGotoBeforeConditionalExitShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new LoopExecutingAtMostOnceCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test(A, B, C: Boolean);")
+                .appendImpl("  label before;")
+                .appendImpl("begin")
+                .appendImpl("  before:")
+                .appendImpl("  if A then")
+                .appendImpl("    Exit;")
+                .appendImpl("  if B then")
+                .appendImpl("    WriteLn('B');")
+                .appendImpl("  while C do // Compliant")
+                .appendImpl("    goto before; // Compliant")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
   // Mixed
   @Test
   void testIfBreakElseExitShouldAddIssue() {
@@ -382,6 +423,42 @@ class LoopExecutingAtMostOnceCheckTest {
                 .appendImpl("      Continue // Compliant")
                 .appendImpl("    else")
                 .appendImpl("      Exit; // Compliant")
+                .appendImpl("  end;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @RepeatedTest(10)
+  void testIfElseBreakAfterLoopShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new LoopExecutingAtMostOnceCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test(A, B: Integer; var M: Integer);")
+                .appendImpl("var")
+                .appendImpl("  Sft: Integer;")
+                .appendImpl("  BB: Integer;")
+                .appendImpl("begin")
+                .appendImpl("  Sft := 0;")
+                .appendImpl("  BB := B;")
+                .appendImpl("  M := A;")
+                .appendImpl("  while BB < M do begin")
+                .appendImpl("    if Sft = 127 then")
+                .appendImpl("      Break;")
+                .appendImpl("    Inc(Sft);")
+                .appendImpl("  end;")
+                .appendImpl("  while True do begin // Compliant")
+                .appendImpl("    if BB <= M then begin")
+                .appendImpl("      M := M - BB;")
+                .appendImpl("      if M = 0 then")
+                .appendImpl("        Exit;")
+                .appendImpl("    end;")
+                .appendImpl("    if Sft > 0 then begin")
+                .appendImpl("      BB := BB shr 1;")
+                .appendImpl("      Dec(Sft);")
+                .appendImpl("    end")
+                .appendImpl("    else")
+                .appendImpl("      Break; // Compliant")
                 .appendImpl("  end;")
                 .appendImpl("end;"))
         .verifyNoIssues();

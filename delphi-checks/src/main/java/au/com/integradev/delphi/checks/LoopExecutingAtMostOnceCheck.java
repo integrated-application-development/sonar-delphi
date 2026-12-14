@@ -23,7 +23,6 @@ import au.com.integradev.delphi.cfg.api.Block;
 import au.com.integradev.delphi.cfg.api.Branch;
 import au.com.integradev.delphi.cfg.api.ControlFlowGraph;
 import au.com.integradev.delphi.cfg.api.Terminated;
-import au.com.integradev.delphi.cfg.api.Terminus;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -193,19 +192,27 @@ public class LoopExecutingAtMostOnceCheck extends DelphiCheck {
   }
 
   private static boolean hasPredecessorInBlock(Block block, DelphiNode loop) {
-    for (Block predecessor : block.getPredecessors()) {
-      List<DelphiNode> predecessorElements = predecessor.getElements();
-      if (predecessorElements.isEmpty()) {
-        return hasPredecessorInBlock(predecessor, loop);
-      }
-      DelphiNode predecessorFirstElement = predecessorElements.get(0);
+    return hasPredecessorInBlock(block, loop, new HashSet<>());
+  }
 
-      if (isForStatementInitializer(predecessorFirstElement, loop)) {
+  private static boolean hasPredecessorInBlock(
+      Block block, DelphiNode loop, Set<Block> visitedBlocks) {
+    for (Block predecessor : block.getPredecessors()) {
+      if (!visitedBlocks.add(predecessor)) {
         continue;
       }
 
-      if (isDescendant(predecessorFirstElement, loop)) {
-        return true;
+      List<DelphiNode> predecessorElements = predecessor.getElements();
+      if (predecessorElements.isEmpty()) {
+        if (hasPredecessorInBlock(predecessor, loop, visitedBlocks)) {
+          return true;
+        }
+      } else {
+        DelphiNode predecessorFirstElement = predecessorElements.get(0);
+        if (!isForStatementInitializer(predecessorFirstElement, loop)
+            && isDescendant(predecessorFirstElement, loop)) {
+          return true;
+        }
       }
     }
 
@@ -246,16 +253,27 @@ public class LoopExecutingAtMostOnceCheck extends DelphiCheck {
       if (search.equals(loopBlock)) {
         return true;
       }
-      if ((search.getSuccessors().size() == 1 && search.getSuccessors().contains(jumpTarget))
-          || search instanceof Terminus) {
-        return false;
-      }
 
       visited.add(search);
-      search.getSuccessors().stream().filter(b -> !visited.contains(b)).forEach(queue::add);
+      if (!isEnclosingLoopBlock(search, loopBlock)) {
+        search.getSuccessors().stream().filter(b -> !visited.contains(b)).forEach(queue::add);
+      }
     }
 
     return false;
+  }
+
+  private static boolean isEnclosingLoopBlock(Block block, Block loopBlock) {
+    if (!(block instanceof Terminated)) {
+      return false;
+    }
+    DelphiNode terminator = ((Terminated) block).getTerminator();
+    DelphiNode loop = ((Terminated) loopBlock).getTerminator();
+    return (terminator instanceof ForStatementNode
+            || terminator instanceof RepeatStatementNode
+            || terminator instanceof WhileStatementNode)
+        && !terminator.equals(loop)
+        && isDescendant(loop, terminator);
   }
 
   private static boolean isForStatementInitializer(DelphiNode lastElement, DelphiNode loop) {

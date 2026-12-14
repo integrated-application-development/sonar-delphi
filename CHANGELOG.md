@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Errors when parsing coverage reports if duplicate file names were present in the project.
 - Crash when analyzing code containing an `automated` visibility section.
 - Analysis failure on Delphi 13.2 projects due to an unevaluatable condition in `CodeGear.Common.Targets`.
+- `LoopExecutingAtMostOnce` intermittently reported loops that could execute more than once.
 
 ## [1.21.0] - 2026-09-04
 
