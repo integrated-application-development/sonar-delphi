@@ -816,6 +816,66 @@ class DeadStoreCheckTest {
   }
 
   @Test
+  void testReadInAsmBlockShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  asm")
+                .appendImpl("    MOV EAX, A")
+                .appendImpl("  end;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testReadInNestedRoutineAsmBlockShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  procedure Sub;")
+                .appendImpl("  begin")
+                .appendImpl("    asm")
+                .appendImpl("      MOV EAX, A")
+                .appendImpl("    end;")
+                .appendImpl("  end;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  Sub;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testReadInNestedAsmRoutineShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  procedure Sub;")
+                .appendImpl("  asm")
+                .appendImpl("    MOV EAX, A")
+                .appendImpl("  end;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  Sub;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
   void testAssignmentAfterUseShouldAddIssue() {
     CheckVerifier.newVerifier()
         .withCheck(new DeadStoreCheck())

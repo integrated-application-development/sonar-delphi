@@ -40,10 +40,12 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.sonar.check.Rule;
 import org.sonar.plugins.communitydelphi.api.ast.AnonymousMethodNode;
+import org.sonar.plugins.communitydelphi.api.ast.AsmStatementNode;
 import org.sonar.plugins.communitydelphi.api.ast.CompoundStatementNode;
 import org.sonar.plugins.communitydelphi.api.ast.DelphiAst;
 import org.sonar.plugins.communitydelphi.api.ast.ExpressionNode;
 import org.sonar.plugins.communitydelphi.api.ast.FinalizationSectionNode;
+import org.sonar.plugins.communitydelphi.api.ast.IdentifierNode;
 import org.sonar.plugins.communitydelphi.api.ast.InitializationSectionNode;
 import org.sonar.plugins.communitydelphi.api.ast.LocalDeclarationSectionNode;
 import org.sonar.plugins.communitydelphi.api.ast.NameReferenceNode;
@@ -115,6 +117,7 @@ public class DeadStoreCheck extends DelphiCheck {
         .forEach(subRoutine -> subRoutines.put(subRoutine.getRoutineNameDeclaration(), subRoutine));
     untrackedNames.clear();
     untrackedNames.addAll(getUnresolvedNames(cfg));
+    untrackedNames.addAll(getAsmIdentifiers(cfg));
 
     for (Block block : cfg.getBlocks()) {
       deadStores.addAll(getDeadStores(block, liveVariables));
@@ -338,6 +341,18 @@ public class DeadStoreCheck extends DelphiCheck {
             nestedRoutineNames)
         .filter(name -> name.getNameDeclaration() == null)
         .map(name -> name.getIdentifier().getImage())
+        .collect(Collectors.toSet());
+  }
+
+  private static Set<String> getAsmIdentifiers(ControlFlowGraph cfg) {
+    Stream<AsmStatementNode> nestedRoutineAsm =
+        streamLocalDeclarationSection(cfg)
+            .flatMap(section -> section.findDescendantsOfType(AsmStatementNode.class).stream());
+    return Stream.concat(
+            cfg.getStatementListNode().findDescendantsOfType(AsmStatementNode.class).stream(),
+            nestedRoutineAsm)
+        .flatMap(asm -> asm.findDescendantsOfType(IdentifierNode.class).stream())
+        .map(IdentifierNode::getImage)
         .collect(Collectors.toSet());
   }
 
