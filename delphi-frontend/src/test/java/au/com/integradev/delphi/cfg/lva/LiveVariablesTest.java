@@ -406,7 +406,7 @@ class LiveVariablesTest {
             .findFirst()
             .orElseThrow();
     assertThat(getLiveInputs(liveVariables, target)).containsExactly("Local");
-    assertThat(liveVariables.getBlockOutputs(target)).isEmpty();
+    assertThat(getLiveOutputs(liveVariables, target)).containsExactly("Local");
   }
 
   @Test
@@ -453,7 +453,7 @@ class LiveVariablesTest {
             .orElseThrow();
 
     assertThat(getLiveInputs(liveVariables, target)).containsExactlyInAnyOrder("Local1", "Local2");
-    assertThat(getLiveOutputs(liveVariables, target)).isEmpty();
+    assertThat(getLiveOutputs(liveVariables, target)).containsExactlyInAnyOrder("Local1", "Local2");
   }
 
   @ParameterizedTest

@@ -622,6 +622,27 @@ class DeadStoreCheckTest {
   }
 
   @Test
+  void testAssignmentAfterCaptureShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure DoProc(proc: TProc); forward;")
+                .appendImpl("procedure TTest.Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  Proc: TProc;")
+                .appendImpl("begin")
+                .appendImpl("  A := 1;")
+                .appendImpl("  Proc := procedure begin WriteLn(A); end;")
+                .appendImpl("  DoProc(Proc);")
+                .appendImpl("  A := 2;")
+                .appendImpl("  DoProc(Proc);")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
   void testAssignmentAfterUseShouldAddIssue() {
     CheckVerifier.newVerifier()
         .withCheck(new DeadStoreCheck())

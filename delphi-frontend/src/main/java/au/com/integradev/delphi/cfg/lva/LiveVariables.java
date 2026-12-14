@@ -41,11 +41,13 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.sonar.plugins.communitydelphi.api.ast.AnonymousMethodNode;
 import org.sonar.plugins.communitydelphi.api.ast.FormalParameterNode;
 import org.sonar.plugins.communitydelphi.api.ast.LocalDeclarationSectionNode;
+import org.sonar.plugins.communitydelphi.api.ast.NameReferenceNode;
 import org.sonar.plugins.communitydelphi.api.ast.RoutineImplementationNode;
 import org.sonar.plugins.communitydelphi.api.ast.StatementListNode;
 import org.sonar.plugins.communitydelphi.api.ast.VarSectionNode;
@@ -174,14 +176,27 @@ public class LiveVariables {
     allVariables.addAll(assignments);
     allVariables.addAll(references);
 
-    streamLocalVariables(cfg).forEach(localVariables::add);
+    Set<NameDeclaration> capturedDeclarations = getCapturedDeclarations(cfg);
+    Predicate<LiveVariable> isUncaptured =
+        variable -> !capturedDeclarations.contains(variable.getNameDeclaration());
+
+    streamLocalVariables(cfg).filter(isUncaptured).forEach(localVariables::add);
 
     localScopeVariables.addAll(localVariables);
     streamRoutineParameters(cfg)
         .map(FormalParameterNode.FormalParameterData::getNode)
         .filter(NameDeclarationNodeImpl.class::isInstance)
         .map(LiveVariable.class::cast)
+        .filter(isUncaptured)
         .forEach(localScopeVariables::add);
+  }
+
+  private static Set<NameDeclaration> getCapturedDeclarations(ControlFlowGraph cfg) {
+    return cfg.getStatementListNode().findDescendantsOfType(AnonymousMethodNode.class).stream()
+        .flatMap(anonymous -> anonymous.findDescendantsOfType(NameReferenceNode.class).stream())
+        .map(NameReferenceNode::getNameDeclaration)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
   }
 
   private static Function<LiveVariable, Collection<LiveVariable>> getLiveVariableFunction(
