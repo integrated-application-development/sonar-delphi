@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import org.sonar.plugins.communitydelphi.api.ast.AnonymousMethodNode;
+import org.sonar.plugins.communitydelphi.api.ast.ArrayAccessorNode;
 import org.sonar.plugins.communitydelphi.api.ast.AssignmentStatementNode;
 import org.sonar.plugins.communitydelphi.api.ast.CommonDelphiNode;
 import org.sonar.plugins.communitydelphi.api.ast.DelphiNode;
@@ -44,6 +45,7 @@ import org.sonar.plugins.communitydelphi.api.ast.SimpleNameDeclarationNode;
 import org.sonar.plugins.communitydelphi.api.ast.TryStatementNode;
 import org.sonar.plugins.communitydelphi.api.ast.VarStatementNode;
 import org.sonar.plugins.communitydelphi.api.ast.utils.ExpressionNodeUtils;
+import org.sonar.plugins.communitydelphi.api.check.FilePosition;
 import org.sonar.plugins.communitydelphi.api.symbol.declaration.NameDeclaration;
 import org.sonar.plugins.communitydelphi.api.symbol.declaration.PropertyNameDeclaration;
 import org.sonar.plugins.communitydelphi.api.symbol.declaration.RoutineNameDeclaration;
@@ -166,6 +168,34 @@ public class BlockDataFlowVisitor {
     }
 
     registerAssignment(assigneeName);
+    registerAccessorInvocation(assigneeName, true);
+  }
+
+  private static boolean isAssignmentTarget(NameReferenceNode reference) {
+    DelphiNode assignee = getAssignee(reference);
+    return assignee != null && assignee.getChildren().size() == 1;
+  }
+
+  private static boolean isIndexedPropertyTarget(NameReferenceNode reference) {
+    DelphiNode assignee = getAssignee(reference);
+    if (assignee == null
+        || assignee.getChildren().size() != 2
+        || !(assignee.getChild(1) instanceof ArrayAccessorNode)) {
+      return false;
+    }
+    NameDeclaration declaration = reference.getLastName().getNameDeclaration();
+    return declaration instanceof PropertyNameDeclaration
+        && ((PropertyNameDeclaration) declaration).isArrayProperty();
+  }
+
+  private static DelphiNode getAssignee(NameReferenceNode reference) {
+    AssignmentStatementNode assignment =
+        reference.getFirstParentOfType(AssignmentStatementNode.class);
+    if (assignment == null) {
+      return null;
+    }
+    DelphiNode assignee = assignment.getAssignee().skipParentheses();
+    return reference.getParent() == assignee ? assignee : null;
   }
 
   private static NameReferenceNode getReferent(NameReferenceNode assigneeReference) {
@@ -200,6 +230,36 @@ public class BlockDataFlowVisitor {
     NameReferenceNode referent = getReferent(reference);
     if (!isAssignee(referent)) {
       registerUsage(referent);
+    }
+
+    boolean isAssignmentTarget = isAssignmentTarget(reference);
+    if (isAssignmentTarget && referent == referent.getLastName()) {
+      // The setter is registered in `handleAssignmentStatement`
+      return;
+    }
+
+    boolean writesLastName = isAssignmentTarget || isIndexedPropertyTarget(reference);
+    registerAccessorInvocation(referent, writesLastName && referent == referent.getLastName());
+    for (NameReferenceNode name = referent.nextName(); name != null; name = name.nextName()) {
+      if (name.getNameDeclaration() instanceof RoutineNameDeclaration) {
+        registerUsage(name);
+      } else {
+        registerAccessorInvocation(name, writesLastName && name == name.getLastName());
+      }
+    }
+  }
+
+  private void registerAccessorInvocation(NameReferenceNode name, boolean isWrite) {
+    NameDeclaration declaration = name.getNameDeclaration();
+    if (!(declaration instanceof PropertyNameDeclaration)) {
+      return;
+    }
+
+    PropertyNameDeclaration property = (PropertyNameDeclaration) declaration;
+    NameDeclaration accessor =
+        isWrite ? property.getWriteDeclaration() : property.getReadDeclaration();
+    if (accessor instanceof RoutineNameDeclaration) {
+      onReference.accept(new AccessorInvocation((RoutineNameDeclaration) accessor, name));
     }
   }
 
@@ -297,5 +357,25 @@ public class BlockDataFlowVisitor {
     // Check if this is a for-loop var, and therefore being assigned to.
     ForLoopVarReferenceNode forLoopVar = node.getFirstParentOfType(ForLoopVarReferenceNode.class);
     return forLoopVar != null;
+  }
+
+  private static final class AccessorInvocation implements LiveVariable {
+    private final RoutineNameDeclaration accessor;
+    private final DelphiNode location;
+
+    private AccessorInvocation(RoutineNameDeclaration accessor, DelphiNode location) {
+      this.accessor = accessor;
+      this.location = location;
+    }
+
+    @Override
+    public NameDeclaration getNameDeclaration() {
+      return accessor;
+    }
+
+    @Override
+    public FilePosition getFilePosition() {
+      return FilePosition.from(location);
+    }
   }
 }

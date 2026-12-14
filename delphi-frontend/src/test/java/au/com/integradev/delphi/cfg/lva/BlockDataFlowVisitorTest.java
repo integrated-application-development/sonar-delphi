@@ -33,6 +33,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.sonar.plugins.communitydelphi.api.ast.SimpleNameDeclarationNode;
@@ -308,6 +309,123 @@ class BlockDataFlowVisitorTest {
   }
 
   @Test
+  void testQualifiedRoutineReference() {
+    String unit =
+        ControlFlowGraphTestUtils.stringFromLines(
+            "unit Test;",
+            "interface",
+            "implementation",
+            "type",
+            "  TFoo = class",
+            "    procedure Work;",
+            "  end;",
+            "procedure TFoo.Work;",
+            "begin",
+            "end;",
+            "procedure Test(Foo: TFoo);",
+            "begin",
+            "  Foo.Work;",
+            "end;",
+            "end.");
+
+    final ControlFlowGraph cfg = ControlFlowGraphTestUtils.buildCfgFromUnit(unit, "Test");
+    Block target = cfg.getEntryBlock();
+    List<LiveVariable> assignments = new ArrayList<>();
+    List<LiveVariable> references = new ArrayList<>();
+    getTestVisitor(assignments, references).visit(target);
+
+    assertThat(toIdentifiers(assignments)).isEmpty();
+    assertThat(toIdentifiers(references)).containsExactly("Foo", "Work");
+  }
+
+  @Test
+  void testQualifiedPropertyRead() {
+    String unit =
+        ControlFlowGraphTestUtils.stringFromLines(
+            "unit Test;",
+            "interface",
+            "implementation",
+            "type",
+            "  TFoo = class",
+            "    function GetValue: Integer;",
+            "    procedure SetValue(Val: Integer);",
+            "    property Value: Integer read GetValue write SetValue;",
+            "  end;",
+            "procedure Test(Foo: TFoo; A: Integer);",
+            "begin",
+            "  A := Foo.Value;",
+            "end;",
+            "end.");
+
+    final ControlFlowGraph cfg = ControlFlowGraphTestUtils.buildCfgFromUnit(unit, "Test");
+    Block target = cfg.getEntryBlock();
+    List<LiveVariable> assignments = new ArrayList<>();
+    List<LiveVariable> references = new ArrayList<>();
+    getTestVisitor(assignments, references).visit(target);
+
+    assertThat(toIdentifiers(assignments)).containsExactly("A");
+    assertThat(toIdentifiers(references)).containsExactly("Foo", "GetValue");
+  }
+
+  @Test
+  void testQualifiedPropertyWrite() {
+    String unit =
+        ControlFlowGraphTestUtils.stringFromLines(
+            "unit Test;",
+            "interface",
+            "implementation",
+            "type",
+            "  TFoo = class",
+            "    function GetValue: Integer;",
+            "    procedure SetValue(Val: Integer);",
+            "    property Value: Integer read GetValue write SetValue;",
+            "  end;",
+            "procedure Test(Foo: TFoo; A: Integer);",
+            "begin",
+            "  Foo.Value := A;",
+            "end;",
+            "end.");
+
+    final ControlFlowGraph cfg = ControlFlowGraphTestUtils.buildCfgFromUnit(unit, "Test");
+    Block target = cfg.getEntryBlock();
+    List<LiveVariable> assignments = new ArrayList<>();
+    List<LiveVariable> references = new ArrayList<>();
+    getTestVisitor(assignments, references).visit(target);
+
+    assertThat(toIdentifiers(assignments)).isEmpty();
+    assertThat(toIdentifiers(references)).containsExactly("A", "Foo", "SetValue");
+  }
+
+  @Test
+  void testQualifiedIndexedPropertyWrite() {
+    String unit =
+        ControlFlowGraphTestUtils.stringFromLines(
+            "unit Test;",
+            "interface",
+            "implementation",
+            "type",
+            "  TFoo = class",
+            "    function GetItem(Index: Integer): Integer;",
+            "    procedure SetItem(Index: Integer; Val: Integer);",
+            "    property Items[Index: Integer]: Integer read GetItem write SetItem;",
+            "  end;",
+            "procedure Test(Foo: TFoo; A: Integer);",
+            "begin",
+            "  Foo.Items[0] := A;",
+            "end;",
+            "end.");
+
+    final ControlFlowGraph cfg = ControlFlowGraphTestUtils.buildCfgFromUnit(unit, "Test");
+    Block target = cfg.getEntryBlock();
+    List<LiveVariable> assignments = new ArrayList<>();
+    List<LiveVariable> references = new ArrayList<>();
+    getTestVisitor(assignments, references).visit(target);
+
+    assertThat(toIdentifiers(assignments)).isEmpty();
+    assertThat(toIdentifiers(references)).containsExactly("A", "Foo", "SetItem");
+  }
+
+  @Test
   void testAnonymousRoutineReference() {
     final ControlFlowGraph cfg =
         ControlFlowGraphTestUtils.buildCfg(
@@ -355,25 +473,24 @@ class BlockDataFlowVisitorTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "IntVar",
-        "ImpVar",
-        "Field",
-        "Param",
-        "VarParam",
-        "OutParam",
-        "PointerParam",
-        "SafeProp",
-        "UnsafeProp1",
-        "UnsafeProp2",
-        "UnsafeProp3",
-        "Local",
-        "Self",
-        "Result",
-        "Test",
-      })
-  void testNonInlineVariableReference(String variable) {
+  @CsvSource({
+    "IntVar, IntVar",
+    "ImpVar, ImpVar",
+    "Field, Field",
+    "Param, Param",
+    "VarParam, VarParam",
+    "OutParam, OutParam",
+    "PointerParam, PointerParam",
+    "SafeProp, SafeProp",
+    "UnsafeProp1, UnsafeProp1 GetField",
+    "UnsafeProp2, UnsafeProp2 SetField",
+    "UnsafeProp3, UnsafeProp3 GetField SetField",
+    "Local, Local",
+    "Self, Self",
+    "Result, Result",
+    "Test, Test",
+  })
+  void testNonInlineVariableReference(String variable, String expectedReferences) {
     String unit =
         ControlFlowGraphTestUtils.stringFromLines(
             "unit Test;",
@@ -421,7 +538,7 @@ class BlockDataFlowVisitorTest {
     getTestVisitor(assignments, references).visit(target);
 
     assertThat(toIdentifiers(assignments)).containsExactly(variable);
-    assertThat(toIdentifiers(references)).containsExactly(variable);
+    assertThat(toIdentifiers(references)).containsExactly(expectedReferences.split(" "));
   }
 
   @Test
