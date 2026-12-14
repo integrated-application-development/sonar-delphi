@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -45,6 +46,7 @@ import org.sonar.plugins.communitydelphi.api.ast.ExpressionNode;
 import org.sonar.plugins.communitydelphi.api.ast.FinalizationSectionNode;
 import org.sonar.plugins.communitydelphi.api.ast.InitializationSectionNode;
 import org.sonar.plugins.communitydelphi.api.ast.LocalDeclarationSectionNode;
+import org.sonar.plugins.communitydelphi.api.ast.NameReferenceNode;
 import org.sonar.plugins.communitydelphi.api.ast.RoutineImplementationNode;
 import org.sonar.plugins.communitydelphi.api.ast.StatementListNode;
 import org.sonar.plugins.communitydelphi.api.ast.UnaryExpressionNode;
@@ -66,6 +68,7 @@ import org.sonar.plugins.communitydelphi.api.type.Type.ProceduralType.Procedural
 public class DeadStoreCheck extends DelphiCheck {
   private final Map<RoutineNameDeclaration, RoutineImplementationNodeImpl> subRoutines =
       new HashMap<>();
+  private final Set<String> untrackedNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
   @Override
   public DelphiCheckContext visit(RoutineImplementationNode node, DelphiCheckContext data) {
@@ -110,6 +113,8 @@ public class DeadStoreCheck extends DelphiCheck {
     subRoutines.clear();
     streamSubRoutines(cfg)
         .forEach(subRoutine -> subRoutines.put(subRoutine.getRoutineNameDeclaration(), subRoutine));
+    untrackedNames.clear();
+    untrackedNames.addAll(getUnresolvedNames(cfg));
 
     for (Block block : cfg.getBlocks()) {
       deadStores.addAll(getDeadStores(block, liveVariables));
@@ -126,7 +131,9 @@ public class DeadStoreCheck extends DelphiCheck {
     Consumer<LiveVariable> onAssign =
         liveVariable -> {
           NameDeclaration declaration = getTargetDeclaration(liveVariable, true);
-          if (declaration == null || managesReferenceCount(liveVariable, declaration)) {
+          if (declaration == null
+              || untrackedNames.contains(declaration.getName())
+              || managesReferenceCount(liveVariable, declaration)) {
             return;
           }
 
@@ -318,6 +325,20 @@ public class DeadStoreCheck extends DelphiCheck {
     }
     ProceduralKind kind = ((ProceduralType) type).kind();
     return kind == ProceduralKind.REFERENCE || kind == ProceduralKind.ANONYMOUS;
+  }
+
+  private static Set<String> getUnresolvedNames(ControlFlowGraph cfg) {
+    Stream<NameReferenceNode> nestedRoutineNames =
+        streamLocalDeclarationSection(cfg)
+            .flatMap(
+                section -> section.findDescendantsOfType(RoutineImplementationNode.class).stream())
+            .flatMap(routine -> routine.findDescendantsOfType(NameReferenceNode.class).stream());
+    return Stream.concat(
+            cfg.getStatementListNode().findDescendantsOfType(NameReferenceNode.class).stream(),
+            nestedRoutineNames)
+        .filter(name -> name.getNameDeclaration() == null)
+        .map(name -> name.getIdentifier().getImage())
+        .collect(Collectors.toSet());
   }
 
   private static Stream<RoutineImplementationNodeImpl> streamSubRoutines(ControlFlowGraph cfg) {
