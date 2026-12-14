@@ -18,7 +18,6 @@
  */
 package au.com.integradev.delphi.checks;
 
-import au.com.integradev.delphi.antlr.ast.node.RoutineImplementationNodeImpl;
 import au.com.integradev.delphi.cfg.ControlFlowGraphUtils;
 import au.com.integradev.delphi.cfg.api.Block;
 import au.com.integradev.delphi.cfg.api.ControlFlowGraph;
@@ -27,7 +26,6 @@ import au.com.integradev.delphi.cfg.lva.LiveVariable;
 import au.com.integradev.delphi.cfg.lva.LiveVariables;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,8 +66,6 @@ import org.sonar.plugins.communitydelphi.api.type.Type.ProceduralType.Procedural
 
 @Rule(key = "DeadStore")
 public class DeadStoreCheck extends DelphiCheck {
-  private final Map<RoutineNameDeclaration, RoutineImplementationNodeImpl> subRoutines =
-      new HashMap<>();
   private final Set<String> untrackedNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 
   @Override
@@ -112,9 +108,6 @@ public class DeadStoreCheck extends DelphiCheck {
 
     LiveVariables liveVariables = LiveVariables.analyze(cfg);
     Set<LiveVariable> deadStores = new HashSet<>();
-    subRoutines.clear();
-    streamSubRoutines(cfg)
-        .forEach(subRoutine -> subRoutines.put(subRoutine.getRoutineNameDeclaration(), subRoutine));
     untrackedNames.clear();
     untrackedNames.addAll(getUnresolvedNames(cfg));
     untrackedNames.addAll(getAsmIdentifiers(cfg));
@@ -157,7 +150,7 @@ public class DeadStoreCheck extends DelphiCheck {
           if (declaration instanceof RoutineNameDeclaration
               || (declaration instanceof VariableNameDeclaration
                   && ((VariableNameDeclaration) declaration).getType().isProcedural())) {
-            handleRoutineReference(liveVariables, liveVariable, unusedAssignments);
+            handleRoutineReference(liveVariables, unusedAssignments);
           }
         };
 
@@ -208,22 +201,8 @@ public class DeadStoreCheck extends DelphiCheck {
     return declaration;
   }
 
-  private void handleRoutineReference(
-      LiveVariables liveVariables,
-      LiveVariable liveVariable,
-      Map<NameDeclaration, LiveVariable> unusedAssignments) {
-    if (liveVariable.getNameDeclaration() instanceof RoutineNameDeclaration) {
-      RoutineNameDeclaration routine = (RoutineNameDeclaration) liveVariable.getNameDeclaration();
-
-      if (subRoutines.containsKey(routine)) {
-        Stream.ofNullable(subRoutines.get(routine).getControlFlowGraph())
-            .flatMap(cfg -> LiveVariables.analyze(cfg).getBlockInputs(cfg.getEntryBlock()).stream())
-            .map(LiveVariable::getNameDeclaration)
-            .forEach(unusedAssignments::remove);
-        return;
-      }
-    }
-
+  private static void handleRoutineReference(
+      LiveVariables liveVariables, Map<NameDeclaration, LiveVariable> unusedAssignments) {
     Set<NameDeclaration> localVariables =
         liveVariables.getLocalScopeVariables().stream()
             .map(LiveVariable::getNameDeclaration)
@@ -354,12 +333,6 @@ public class DeadStoreCheck extends DelphiCheck {
         .flatMap(asm -> asm.findDescendantsOfType(IdentifierNode.class).stream())
         .map(IdentifierNode::getImage)
         .collect(Collectors.toSet());
-  }
-
-  private static Stream<RoutineImplementationNodeImpl> streamSubRoutines(ControlFlowGraph cfg) {
-    return streamLocalDeclarationSection(cfg)
-        .flatMap(
-            section -> section.findDescendantsOfType(RoutineImplementationNodeImpl.class).stream());
   }
 
   private static Stream<LocalDeclarationSectionNode> streamLocalDeclarationSection(

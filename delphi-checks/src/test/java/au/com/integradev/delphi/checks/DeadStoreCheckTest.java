@@ -642,6 +642,26 @@ class DeadStoreCheckTest {
         .verifyNoIssues();
   }
 
+  @Test
+  void testVariableReadInRoutineCalledByNestedRoutineShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  Flag: Boolean;")
+                .appendImpl("  procedure Inner; begin WriteLn(Flag); end;")
+                .appendImpl("  procedure CallInner; begin Inner; end;")
+                .appendImpl("begin")
+                .appendImpl("  Flag := True;")
+                .appendImpl("  CallInner;")
+                .appendImpl("  Flag := False;")
+                .appendImpl("  CallInner;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"B := 1; WriteLn(A);", "A := 1; WriteLn(B);"})
   void testAbsoluteVariableShouldNotAddIssue(String statements) {

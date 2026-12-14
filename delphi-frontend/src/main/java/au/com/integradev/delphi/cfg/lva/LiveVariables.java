@@ -33,6 +33,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -188,18 +189,18 @@ public class LiveVariables {
     allVariables.addAll(assignments);
     allVariables.addAll(references);
 
-    Set<NameDeclaration> capturedDeclarations = getCapturedDeclarations(cfg);
-    Predicate<LiveVariable> isUncaptured =
-        variable -> !capturedDeclarations.contains(variable.getNameDeclaration());
+    Set<NameDeclaration> nestedReferences = getNestedReferences(cfg);
+    Predicate<LiveVariable> isUnreferencedByNestedRoutines =
+        variable -> !nestedReferences.contains(variable.getNameDeclaration());
 
-    streamLocalVariables(cfg).filter(isUncaptured).forEach(localVariables::add);
+    streamLocalVariables(cfg).filter(isUnreferencedByNestedRoutines).forEach(localVariables::add);
 
     localScopeVariables.addAll(localVariables);
     streamRoutineParameters(cfg)
         .map(FormalParameterNode.FormalParameterData::getNode)
         .filter(NameDeclarationNodeImpl.class::isInstance)
         .map(LiveVariable.class::cast)
-        .filter(isUncaptured)
+        .filter(isUnreferencedByNestedRoutines)
         .forEach(localScopeVariables::add);
 
     populateAliasGroups(cfg);
@@ -248,9 +249,17 @@ public class LiveVariables {
         .forEach(variables::removeAll);
   }
 
-  private static Set<NameDeclaration> getCapturedDeclarations(ControlFlowGraph cfg) {
-    return cfg.getStatementListNode().findDescendantsOfType(AnonymousMethodNode.class).stream()
-        .flatMap(anonymous -> anonymous.findDescendantsOfType(NameReferenceNode.class).stream())
+  private static Set<NameDeclaration> getNestedReferences(ControlFlowGraph cfg) {
+    Stream<NameReferenceNode> anonymousMethodReferences =
+        cfg.getStatementListNode().findDescendantsOfType(AnonymousMethodNode.class).stream()
+            .flatMap(
+                anonymous -> anonymous.findDescendantsOfType(NameReferenceNode.class).stream());
+    Stream<NameReferenceNode> nestedRoutineReferences =
+        streamLocalDeclarationSectionNode(cfg)
+            .flatMap(
+                section -> section.findDescendantsOfType(RoutineImplementationNode.class).stream())
+            .flatMap(routine -> routine.findDescendantsOfType(NameReferenceNode.class).stream());
+    return Stream.concat(anonymousMethodReferences, nestedRoutineReferences)
         .map(NameReferenceNode::getNameDeclaration)
         .filter(Objects::nonNull)
         .collect(Collectors.toSet());
@@ -268,14 +277,16 @@ public class LiveVariables {
         if (subRoutines.containsKey(routineNameDeclaration)) {
           return subRoutineInputs.computeIfAbsent(
               routineNameDeclaration,
-              routine ->
-                  Optional.ofNullable(subRoutines.get(routine).getControlFlowGraph()).stream()
-                      .flatMap(
-                          cfg ->
-                              LiveVariables.analyze(cfg)
-                                  .getBlockInputs(cfg.getEntryBlock())
-                                  .stream())
-                      .collect(Collectors.toSet()));
+              routine -> {
+                // The subroutine can call its siblings, which can read any external variable
+                Set<LiveVariable> routineInputs = new HashSet<>(externalVariables);
+                Optional.ofNullable(subRoutines.get(routine).getControlFlowGraph()).stream()
+                    .flatMap(
+                        cfg ->
+                            LiveVariables.analyze(cfg).getBlockInputs(cfg.getEntryBlock()).stream())
+                    .forEach(routineInputs::add);
+                return routineInputs;
+              });
         } else {
           return externalVariables;
         }

@@ -344,7 +344,7 @@ class LiveVariablesTest {
             .orElseThrow();
 
     assertThat(getLiveInputs(liveVariables, target)).containsExactlyInAnyOrder("Local1");
-    assertThat(getLiveOutputs(liveVariables, target)).isEmpty();
+    assertThat(getLiveOutputs(liveVariables, target)).containsExactly("Local1");
   }
 
   @Test
