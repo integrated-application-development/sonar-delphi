@@ -4,6 +4,16 @@
   Such assignments are unnecessary and impact the clarity and potentially performance of the code. Removing them
   improves clarity, intentionality, and readability.
 </p>
+<h3>Exceptions</h3>
+<p>
+  Assignments that release a reference-counted value are not reported, as releasing a value early can be
+  intentional:
+</p>
+<ul>
+  <li>Any assignment to an interface variable.</li>
+  <li>Assigning <code>nil</code> or <code>[]</code> to a dynamic array.</li>
+  <li>Assigning <code>nil</code> to a method reference.</li>
+</ul>
 
 <h2>How to fix it</h2>
 <p>
