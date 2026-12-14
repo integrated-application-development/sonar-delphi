@@ -52,7 +52,7 @@ public abstract class NUnitFileParser {
   protected double getTimeAttributeInSeconds(String value) {
     try {
       double time = ParsingUtils.parseNumber(value, Locale.ENGLISH);
-      return !Double.isNaN(time) ? time : 0;
+      return Double.isNaN(time) ? 0 : time;
     } catch (ParseException e) {
       LOG.warn("Couldn't parse time attribute: {}", value);
       return 0;
