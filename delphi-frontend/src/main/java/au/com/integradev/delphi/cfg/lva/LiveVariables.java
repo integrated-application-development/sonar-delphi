@@ -45,11 +45,15 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.sonar.plugins.communitydelphi.api.ast.AnonymousMethodNode;
+import org.sonar.plugins.communitydelphi.api.ast.DelphiNode;
+import org.sonar.plugins.communitydelphi.api.ast.ExpressionNode;
 import org.sonar.plugins.communitydelphi.api.ast.FormalParameterNode;
 import org.sonar.plugins.communitydelphi.api.ast.LocalDeclarationSectionNode;
+import org.sonar.plugins.communitydelphi.api.ast.NameDeclarationNode;
 import org.sonar.plugins.communitydelphi.api.ast.NameReferenceNode;
 import org.sonar.plugins.communitydelphi.api.ast.RoutineImplementationNode;
 import org.sonar.plugins.communitydelphi.api.ast.StatementListNode;
+import org.sonar.plugins.communitydelphi.api.ast.VarDeclarationNode;
 import org.sonar.plugins.communitydelphi.api.ast.VarSectionNode;
 import org.sonar.plugins.communitydelphi.api.symbol.declaration.NameDeclaration;
 import org.sonar.plugins.communitydelphi.api.symbol.declaration.RoutineNameDeclaration;
@@ -63,6 +67,7 @@ public class LiveVariables {
   private final Set<LiveVariable> allVariables = newLiveVariableSet();
   private final Set<LiveVariable> localVariables = newLiveVariableSet();
   private final Set<LiveVariable> localScopeVariables = newLiveVariableSet();
+  private final Map<NameDeclaration, Set<LiveVariable>> aliasGroups = new HashMap<>();
 
   private LiveVariables() {}
 
@@ -88,6 +93,13 @@ public class LiveVariables {
     return Collections.unmodifiableSet(localScopeVariables);
   }
 
+  public Set<NameDeclaration> getAliases(NameDeclaration declaration) {
+    return aliasGroups.getOrDefault(declaration, Collections.emptySet()).stream()
+        .map(LiveVariable::getNameDeclaration)
+        .filter(Predicate.not(declaration::equals))
+        .collect(Collectors.toSet());
+  }
+
   private void analyzeGraph(ControlFlowGraph cfg) {
     populateUtilisedVariables(cfg);
 
@@ -106,7 +118,7 @@ public class LiveVariables {
     // Analyze the individual blocks
     Map<Block, LocalDataFlowProperties> localDataFlowProperties = new HashMap<>();
     Function<LiveVariable, Collection<LiveVariable>> getLiveVariablesFunc =
-        getLiveVariableFunction(subRoutines, externalVariables);
+        getLiveVariableFunction(subRoutines, externalVariables, aliasGroups);
 
     for (Block block : cfg.getBlocks()) {
       LocalDataFlowProperties blockProperties =
@@ -189,6 +201,51 @@ public class LiveVariables {
         .map(LiveVariable.class::cast)
         .filter(isUncaptured)
         .forEach(localScopeVariables::add);
+
+    populateAliasGroups(cfg);
+    removeIncompleteAliasGroups(localVariables);
+    removeIncompleteAliasGroups(localScopeVariables);
+  }
+
+  private void populateAliasGroups(ControlFlowGraph cfg) {
+    StatementListNode statementList = cfg.getStatementListNode();
+    Stream.concat(
+            statementList.getParentsOfType(AnonymousMethodNode.class).stream()
+                .map(AnonymousMethodNode::getDeclarationSection),
+            statementList.getParentsOfType(RoutineImplementationNode.class).stream()
+                .map(RoutineImplementationNode::getDeclarationSection))
+        .filter(Objects::nonNull)
+        .flatMap(section -> section.findChildrenOfType(VarSectionNode.class).stream())
+        .flatMap(section -> section.getDeclarations().stream())
+        .filter(VarDeclarationNode::isAbsolute)
+        .forEach(this::addAliasGroup);
+  }
+
+  private void addAliasGroup(VarDeclarationNode declaration) {
+    Stream<NameDeclarationNode> names =
+        declaration.getNameDeclarationList().getDeclarations().stream();
+    Stream<NameReferenceNode> targets =
+        Stream.ofNullable(declaration.getFirstChildOfType(ExpressionNode.class))
+            .flatMap(target -> target.findDescendantsOfType(NameReferenceNode.class).stream());
+
+    Set<LiveVariable> group = newLiveVariableSet();
+    Stream.<DelphiNode>concat(names, targets)
+        .filter(LiveVariable.class::isInstance)
+        .map(LiveVariable.class::cast)
+        .filter(variable -> variable.getNameDeclaration() != null)
+        .forEach(group::add);
+
+    List.copyOf(group).stream()
+        .map(variable -> aliasGroups.get(variable.getNameDeclaration()))
+        .filter(Objects::nonNull)
+        .forEach(group::addAll);
+    group.forEach(variable -> aliasGroups.put(variable.getNameDeclaration(), group));
+  }
+
+  private void removeIncompleteAliasGroups(Set<LiveVariable> variables) {
+    aliasGroups.values().stream()
+        .filter(group -> !variables.containsAll(group))
+        .forEach(variables::removeAll);
   }
 
   private static Set<NameDeclaration> getCapturedDeclarations(ControlFlowGraph cfg) {
@@ -201,7 +258,8 @@ public class LiveVariables {
 
   private static Function<LiveVariable, Collection<LiveVariable>> getLiveVariableFunction(
       Map<RoutineNameDeclaration, RoutineImplementationNodeImpl> subRoutines,
-      Set<LiveVariable> externalVariables) {
+      Set<LiveVariable> externalVariables,
+      Map<NameDeclaration, Set<LiveVariable>> aliasGroups) {
     Map<RoutineNameDeclaration, Set<LiveVariable>> subRoutineInputs = new HashMap<>();
     return liveVariable -> {
       NameDeclaration declaration = liveVariable.getNameDeclaration();
@@ -222,7 +280,7 @@ public class LiveVariables {
           return externalVariables;
         }
       } else {
-        return Set.of(liveVariable);
+        return aliasGroups.getOrDefault(declaration, Set.of(liveVariable));
       }
     };
   }

@@ -141,6 +141,7 @@ public class DeadStoreCheck extends DelphiCheck {
           }
 
           unusedAssignments.remove(declaration);
+          unusedAssignments.keySet().removeAll(liveVariables.getAliases(declaration));
           if (declaration instanceof RoutineNameDeclaration
               || (declaration instanceof VariableNameDeclaration
                   && ((VariableNameDeclaration) declaration).getType().isProcedural())) {
