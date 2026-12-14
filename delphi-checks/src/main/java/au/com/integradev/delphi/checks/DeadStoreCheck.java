@@ -271,7 +271,7 @@ public class DeadStoreCheck extends DelphiCheck {
     }
 
     Type type = ((VariableNameDeclaration) declaration).getType();
-    if (type.isInterface()) {
+    if (type.isInterface() || type.isVariant()) {
       return true;
     }
 
