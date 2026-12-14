@@ -59,6 +59,8 @@ import org.sonar.plugins.communitydelphi.api.type.Type.ArrayConstructorType;
 import org.sonar.plugins.communitydelphi.api.type.Type.BooleanType;
 import org.sonar.plugins.communitydelphi.api.type.Type.IntegerType;
 import org.sonar.plugins.communitydelphi.api.type.Type.PointerType;
+import org.sonar.plugins.communitydelphi.api.type.Type.ProceduralType;
+import org.sonar.plugins.communitydelphi.api.type.Type.ProceduralType.ProceduralKind;
 
 @Rule(key = "DeadStore")
 public class DeadStoreCheck extends DelphiCheck {
@@ -124,7 +126,7 @@ public class DeadStoreCheck extends DelphiCheck {
     Consumer<LiveVariable> onAssign =
         liveVariable -> {
           NameDeclaration declaration = getTargetDeclaration(liveVariable, true);
-          if (declaration == null) {
+          if (declaration == null || managesReferenceCount(liveVariable, declaration)) {
             return;
           }
 
@@ -271,6 +273,51 @@ public class DeadStoreCheck extends DelphiCheck {
       // `''`
       return "''".equals(value.getImage());
     }
+  }
+
+  private static boolean managesReferenceCount(
+      LiveVariable assignment, NameDeclaration declaration) {
+    if (!(declaration instanceof VariableNameDeclaration)) {
+      return false;
+    }
+
+    Type type = ((VariableNameDeclaration) declaration).getType();
+    if (type.isInterface()) {
+      return true;
+    }
+
+    if (type.isDynamicArray()) {
+      return isNilAssignment(assignment) || isEmptyArrayAssignment(assignment);
+    }
+
+    return isMethodReference(type) && isNilAssignment(assignment);
+  }
+
+  private static boolean isNilAssignment(LiveVariable assignment) {
+    ExpressionNode value = assignment.getExpressionNode();
+    if (value == null) {
+      return false;
+    }
+    Type valueType = value.skipParentheses().getType();
+    return valueType instanceof PointerType && ((PointerType) valueType).isNilPointer();
+  }
+
+  private static boolean isEmptyArrayAssignment(LiveVariable assignment) {
+    ExpressionNode value = assignment.getExpressionNode();
+    if (value == null) {
+      return false;
+    }
+    Type valueType = value.skipParentheses().getType();
+    return valueType instanceof ArrayConstructorType
+        && ((ArrayConstructorType) valueType).elementTypes().isEmpty();
+  }
+
+  private static boolean isMethodReference(Type type) {
+    if (!type.isProcedural()) {
+      return false;
+    }
+    ProceduralKind kind = ((ProceduralType) type).kind();
+    return kind == ProceduralKind.REFERENCE || kind == ProceduralKind.ANONYMOUS;
   }
 
   private static Stream<RoutineImplementationNodeImpl> streamSubRoutines(ControlFlowGraph cfg) {

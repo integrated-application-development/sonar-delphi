@@ -717,6 +717,67 @@ class DeadStoreCheckTest {
   }
 
   @Test
+  void testInterfaceAssignmentShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("function MakeGuard: IInterface; forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  Guard: IInterface;")
+                .appendImpl("begin")
+                .appendImpl("  Guard := MakeGuard;")
+                .appendImpl("  WriteLn('Guarded');")
+                .appendImpl("  Guard := nil;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"array of Integer", "reference to procedure"})
+  void testNilAssignmentToReferenceCountedVariableShouldNotAddIssue(String type) {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("type")
+                .appendImpl("  TValue = " + type + ";")
+                .appendImpl("procedure GetValue(out Value: TValue); forward;")
+                .appendImpl("procedure Consume(Value: TValue); forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  Value: TValue;")
+                .appendImpl("begin")
+                .appendImpl("  GetValue(Value);")
+                .appendImpl("  Consume(Value);")
+                .appendImpl("  Value := nil;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testEmptyArrayAssignmentToDynamicArrayShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("type")
+                .appendImpl("  TValue = array of Integer;")
+                .appendImpl("procedure GetValue(out Value: TValue); forward;")
+                .appendImpl("procedure Consume(Value: TValue); forward;")
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  Value: TValue;")
+                .appendImpl("begin")
+                .appendImpl("  GetValue(Value);")
+                .appendImpl("  Consume(Value);")
+                .appendImpl("  Value := [];")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
   void testAssignmentAfterUseShouldAddIssue() {
     CheckVerifier.newVerifier()
         .withCheck(new DeadStoreCheck())
