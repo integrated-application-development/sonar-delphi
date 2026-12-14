@@ -642,6 +642,80 @@ class DeadStoreCheckTest {
         .verifyNoIssues();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"B := 1; WriteLn(A);", "A := 1; WriteLn(B);"})
+  void testAbsoluteVariableShouldNotAddIssue(String statements) {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  B: Cardinal absolute A;")
+                .appendImpl("begin")
+                .appendImpl("  " + statements)
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testUnreadAbsoluteVariableShouldAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  B: Cardinal absolute A;")
+                .appendImpl("begin")
+                .appendImpl("  B := 1; // Noncompliant")
+                .appendImpl("end;"))
+        .verifyIssues();
+  }
+
+  @Test
+  void testAbsoluteVariableOfVarParameterShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test(var A: Integer);")
+                .appendImpl("var")
+                .appendImpl("  B: Cardinal absolute A;")
+                .appendImpl("begin")
+                .appendImpl("  B := 1;")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
+  @Test
+  void testOuterAbsoluteVariableReadInNestedRoutineShouldNotAddIssue() {
+    CheckVerifier.newVerifier()
+        .withCheck(new DeadStoreCheck())
+        .onFile(
+            new DelphiTestUnitBuilder()
+                .appendImpl("procedure Test;")
+                .appendImpl("var")
+                .appendImpl("  A: Integer;")
+                .appendImpl("  B: Cardinal absolute A;")
+                .appendImpl("  procedure Sub;")
+                .appendImpl("  var")
+                .appendImpl("    X: Cardinal;")
+                .appendImpl("  begin")
+                .appendImpl("    A := 1;")
+                .appendImpl("    X := B;")
+                .appendImpl("    A := 2;")
+                .appendImpl("    WriteLn(X);")
+                .appendImpl("  end;")
+                .appendImpl("begin")
+                .appendImpl("  Sub;")
+                .appendImpl("  WriteLn(A);")
+                .appendImpl("end;"))
+        .verifyNoIssues();
+  }
+
   @Test
   void testAssignmentAfterUseShouldAddIssue() {
     CheckVerifier.newVerifier()

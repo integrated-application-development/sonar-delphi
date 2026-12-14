@@ -348,6 +348,40 @@ class LiveVariablesTest {
   }
 
   @Test
+  void testAbsoluteVariablesLiveWhileTargetIsReferenced() {
+    final ControlFlowGraph cfg =
+        ControlFlowGraphTestUtils.buildCfg(
+            List.of("A: Integer", "B: Cardinal absolute A", "C: Byte absolute B"),
+            "C := 1;",
+            END_BLOCK,
+            "Foo(A);");
+    LiveVariables liveVariables = LiveVariables.analyze(cfg);
+    assertThat(getLiveOutputs(liveVariables, cfg.getEntryBlock()))
+        .containsExactlyInAnyOrder("A", "B", "C");
+  }
+
+  @Test
+  void testAbsoluteVariableOfVarParameterAliveAtExit() {
+    String unit =
+        stringFromLines(
+            "unit Test;",
+            "interface",
+            "implementation",
+            "procedure TestRoutine(var A: Integer);",
+            "var",
+            "  B: Cardinal absolute A;",
+            "begin",
+            "  B := 1;",
+            "end;",
+            "end.");
+
+    final ControlFlowGraph cfg = buildCfgFromUnit(unit, "TestRoutine");
+
+    LiveVariables liveVariables = LiveVariables.analyze(cfg);
+    assertThat(getLiveOutputs(liveVariables, cfg.getEntryBlock())).containsExactly("B");
+  }
+
+  @Test
   void testExceptItemIsDeadAtExit() {
     final ControlFlowGraph cfg =
         ControlFlowGraphTestUtils.buildCfg("try", "except", "  on E: Exception do;", "end;");
