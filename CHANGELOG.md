@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Intermittent name resolution failures on invocations with an argument that implicitly invokes an
+  overloaded routine, such as `Foo(Bar)` where `Bar` has an overload with parameters.
+
 ## [1.22.0] - 2026-12-15
 
 ### Added

@@ -1052,6 +1052,41 @@ class DelphiSymbolTableExecutorTest {
   }
 
   @Test
+  void testBareOverloadedArguments() {
+    execute("overloads/BareOverloadedArguments.pas");
+    verifyUsages(
+        14,
+        10,
+        reference(106, 2),
+        reference(107, 2),
+        reference(108, 2),
+        reference(109, 2),
+        reference(110, 2),
+        reference(111, 2),
+        reference(112, 2),
+        reference(113, 2));
+    verifyUsages(
+        19,
+        10,
+        reference(114, 2),
+        reference(115, 2),
+        reference(116, 2),
+        reference(117, 2),
+        reference(118, 2),
+        reference(119, 2),
+        reference(120, 2),
+        reference(121, 2));
+    verifyUsages(29, 9, reference(106, 10), reference(114, 18));
+    verifyUsages(39, 9, reference(107, 10), reference(115, 18));
+    verifyUsages(49, 9, reference(108, 10), reference(116, 18));
+    verifyUsages(59, 9, reference(109, 10), reference(117, 18));
+    verifyUsages(69, 9, reference(110, 10), reference(118, 18));
+    verifyUsages(79, 9, reference(111, 10), reference(119, 18));
+    verifyUsages(89, 9, reference(112, 10), reference(120, 18));
+    verifyUsages(99, 9, reference(113, 10), reference(121, 18));
+  }
+
+  @Test
   void testCharInSet() {
     execute("overloads/CharInSet.pas");
     verifyUsages(13, 13, reference(25, 22));

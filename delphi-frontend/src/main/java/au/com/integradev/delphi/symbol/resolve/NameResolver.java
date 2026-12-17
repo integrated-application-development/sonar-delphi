@@ -153,7 +153,7 @@ public class NameResolver {
     }
 
     if (!declarations.isEmpty()) {
-      NameDeclaration declaration = Iterables.getLast(declarations);
+      NameDeclaration declaration = findApproximateDeclaration();
       if (declaration instanceof TypedDeclaration) {
         return findTypeForTypedDeclaration((TypedDeclaration) declaration);
       }
@@ -161,6 +161,21 @@ public class NameResolver {
     }
 
     return currentType;
+  }
+
+  private NameDeclaration findApproximateDeclaration() {
+    // A bare reference to an overloaded routine invokes the overload that needs no arguments.
+    // The declarations are unordered, so any other choice is arbitrary, and an overload of another
+    // type would leave the enclosing invocation unresolved.
+    if (declarations.size() > 1 && !isExplicitInvocation()) {
+      for (NameDeclaration declaration : declarations) {
+        if (declaration instanceof Invocable
+            && ((Invocable) declaration).getRequiredParametersCount() == 0) {
+          return declaration;
+        }
+      }
+    }
+    return Iterables.getLast(declarations);
   }
 
   public Set<NameDeclaration> getDeclarations() {
